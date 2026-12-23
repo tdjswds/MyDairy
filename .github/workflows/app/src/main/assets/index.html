@@ -1,0 +1,68 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Day Diary</title><style>
+:root{--bg:#eef3f1;--card:#fff;--ink:#17302b;--line:#c8d8d3;--accent:#0f6b5c}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px sans-serif;padding:12px;max-width:520px;margin:auto}
+header,.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+h1{font:700 22px serif;margin:6px 0}h2{font:700 18px serif}
+button,input,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--card);box-sizing:border-box}
+.main{background:var(--accent);color:#fff}
+#cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center}
+#cal button{padding:9px 0}#cal .sel{background:var(--accent);color:#fff}#cal .has{border-bottom:4px solid #d59b00}
+input[type=text],textarea{width:100%;margin:4px 0}
+article{background:var(--card);border-left:4px solid var(--accent);border-radius:8px;padding:10px;margin:10px 0}
+article p{white-space:pre-wrap}img{width:100%;border-radius:8px}small{opacity:.7}.done h3{text-decoration:line-through}
+</style></head><body>
+<header><button id="prev" aria-label="Previous month">‹</button><h1 id="month"></h1><button id="next" aria-label="Next month">›</button></header>
+<div id="cal"></div><h2 id="day"></h2>
+<div class="row"><input type="time" id="time"><label>Photos <input type="file" id="files" accept="image/*" multiple style="width:190px"></label></div>
+<input type="text" id="title" placeholder="Activity">
+<textarea id="note" rows="3" placeholder="Write-up for the day’s activity"></textarea>
+<div id="pics"></div>
+<div class="row"><button id="save" class="main">Save activity</button><button id="cancel">Clear</button></div>
+<div id="list"></div>
+<script>
+const $=i=>document.getElementById(i),key=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+let db,all=[],sel=new Date(),view=new Date(),pics=[],edit=null;
+const el=(t,text,p)=>{const e=document.createElement(t);if(text)e.textContent=text;if(p)p.append(e);return e};
+const stamp=t=>new Date(t).toLocaleString();
+function store(mode,fn){return new Promise((ok,no)=>{const t=db.transaction('a',mode),r=fn(t.objectStore('a'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)})}
+async function load(){all=await store('readonly',s=>s.getAll());draw()}
+function draw(){
+ $('month').textContent=view.toLocaleDateString([], {month:'long',year:'numeric'});
+ const c=$('cal');c.textContent='';'SMTWTFS'.split('').forEach(x=>el('b',x,c));
+ const y=view.getFullYear(),m=view.getMonth();
+ for(let i=0;i<new Date(y,m,1).getDay();i++)el('span','',c);
+ for(let n=1;n<=new Date(y,m+1,0).getDate();n++){
+  const d=new Date(y,m,n),b=el('button',String(n),c);
+  if(key(d)==key(sel))b.className='sel';
+  if(all.some(a=>a.date==key(d)))b.className+=' has';
+  b.onclick=()=>{sel=d;reset();draw()};
+ }
+ $('day').textContent=sel.toDateString();
+ const l=$('list');l.textContent='';
+ const items=all.filter(a=>a.date==key(sel)).sort((a,b)=>a.time.localeCompare(b.time));
+ if(!items.length)el('p','Nothing planned yet. Add an activity above.',l);
+ items.forEach(a=>{
+  const x=el('article','',l);if(a.done)x.className='done';
+  el('h3',(a.time?a.time+'  ':'')+a.title,x);el('p',a.note,x);
+  a.pics.forEach(p=>{el('img','',x).src=p.src;el('p',p.text,x);el('small','Photo added '+stamp(p.at),x)});
+  el('p','',el('small','Created '+stamp(a.created),x));
+  el('button',a.done?'Mark not done':'Mark done',x).onclick=()=>{a.done=!a.done;store('readwrite',s=>s.put(a)).then(load)};
+  el('button','Edit',x).onclick=()=>{edit=a;$('time').value=a.time;$('title').value=a.title;$('note').value=a.note;pics=a.pics.map(p=>({...p}));drawPics();$('title').scrollIntoView()};
+  el('button','Delete',x).onclick=()=>{if(confirm('Delete this activity?'))store('readwrite',s=>s.delete(a.id)).then(()=>{reset();load()})};
+ });
+}
+function drawPics(){const p=$('pics');p.textContent='';pics.forEach((q,i)=>{el('img','',p).src=q.src;const t=el('textarea','',p);t.placeholder='Write-up for this photo';t.value=q.text;t.oninput=()=>q.text=t.value;el('button','Remove photo',p).onclick=()=>{pics.splice(i,1);drawPics()}})}
+function reset(){edit=null;pics=[];$('time').value=$('title').value=$('note').value=$('files').value='';drawPics()}
+function shrink(f){return new Promise((ok,no)=>{const i=new Image(),u=URL.createObjectURL(f);i.onload=()=>{const k=Math.min(1,1280/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.8))};i.onerror=no;i.src=u})}
+$('files').onchange=async e=>{for(const f of [...e.target.files]){try{pics.push({src:await shrink(f),text:'',at:Date.now()})}catch(x){alert('Could not read that photo.')}}e.target.value='';drawPics()};
+$('save').onclick=async()=>{const title=$('title').value.trim();if(!title)return alert('Enter the activity name.');
+ const a={...(edit||{date:key(sel),created:Date.now(),done:false}),title,time:$('time').value,note:$('note').value,pics};
+ try{await store('readwrite',s=>s.put(a));reset();load()}catch(x){alert('Could not save. Storage may be full.')}};
+$('cancel').onclick=reset;
+$('prev').onclick=()=>{view=new Date(view.getFullYear(),view.getMonth()-1,1);draw()};
+$('next').onclick=()=>{view=new Date(view.getFullYear(),view.getMonth()+1,1);draw()};
+const req=indexedDB.open('diary',1);
+req.onupgradeneeded=()=>req.result.createObjectStore('a',{keyPath:'id',autoIncrement:true});
+req.onsuccess=()=>{db=req.result;load()};
+</script></body></html>
